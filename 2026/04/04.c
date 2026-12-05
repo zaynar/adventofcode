@@ -7,7 +7,7 @@
 #include <stdbool.h>
 
 const char *slurp(const char *filename) {
-    FILE *f = fopen("input.txt", "r");
+    FILE *f = fopen(filename, "r");
     assert(f);
 
     char *ret = NULL;
