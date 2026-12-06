@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <assert.h>
 #include <memory.h>
+#include <stdbool.h>
 
 // Heap based on CLR (Introduction to Algorithms), chapter 7
 
