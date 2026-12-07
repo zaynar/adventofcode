@@ -6,7 +6,6 @@
 #include <stdbool.h>
 #include <string.h>
 #include <malloc.h>
-#include <math.h>
 
 #define NAME_LEN 8
 #define MAX_SYMBOLS 1024
@@ -23,7 +22,7 @@ typedef struct Eqn {
 
 typedef struct Loc {
 	bool resolved;
-	int x, y;
+	double x, y;
 } Loc;
 
 typedef struct Symbols {
@@ -45,7 +44,6 @@ int add_symbol(Symbols *symbols, const char *name) {
 int eqn_size(Eqn *eqn) {
 	int size = 0;
 	for (int j = 0; j < MAX_SYMBOLS; ++j) {
-		//if (j != eqn->result && eqn->term[j] != 0) {
 		if (eqn->term[j] != 0) {
 			++size;
 		}
@@ -100,31 +98,6 @@ void print_eqn(Symbols *symbols, Loc *locs, Eqn *eqn) {
 		}
 	}
 	printf("\n");
-}
-
-void print_graph(Symbols *symbols, Loc *locs, Eqn *eqns, int eqns_length) {
-	FILE *f = fopen("graph.dot", "w");
-	fprintf(f, "strict digraph G {\n");
-	fprintf(f, "X [style=filled fillcolor=\"#ff0000\"];\n");
-
-	//for (int i = 0; i < MAX_SYMBOLS; ++i) {
-	//	if (locs[i].resolved) {
-	//		fprintf(f, "%s [style=filled fillcolor=\"#cccccc\"];\n", symbols->names[i]);
-	//	}
-	//}
-
-	for (int i = 0; i < eqns_length; ++i) {
-		for (int j = 0; j < MAX_SYMBOLS; ++j) {
-			if (eqns[i].term[j]) {
-				//fprintf(f, "%s -> %s;\n", symbols->names[eqns[i].result], symbols->names[j]);
-				fprintf(f, "%s -> %s;\n", symbols->names[j], symbols->names[eqns[i].result]);
-			}
-		}
-	}
-
-	fprintf(f, "}\n");
-
-	fclose(f);
 }
 
 void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
@@ -324,35 +297,6 @@ void run(const char *title, const char *filename) {
 		printf("Eqns: %d. Resolved: %d\n", eqns_length, count);
 
 		simplify(&symbols, eqns, &eqns_length, locs);
-
-		//for (int i = 0; i < rules_length; ++i) {
-		//	resolve(&symbols, locs, &rules[i]);
-		//}
-
-		//for (int i = 0; i < rules_length; ++i) {
-		//	verify(&symbols, locs, &rules[i]);
-		//}
-
-		//for (int i = 0; i < rules_length; ++i) {
-		//	for (int j = 0; j < rules_length; ++j) {
-		//		if (i != j) {
-		//			resolve2(&symbols, locs, &rules[i], &rules[j]);
-		//			resolve3(&symbols, locs, rules, &rules[i], &rules[j]);
-		//		}
-		//	}
-		//}
-
-		//for (int i = 0; i < rules_length; ++i) {
-		//	verify(&symbols, locs, &rules[i]);
-		//}
-
-		//int count = 0;
-		//for (int i = 0; i < MAX_SYMBOLS; ++i) {
-		//	if (locs[i].resolved) {
-		//		++count;
-		//	}
-		//}
-		//printf("Resolved: %d\n", count);
 	}
 
 	for (int i = 0; i < eqns_length; ++i) {
@@ -362,121 +306,7 @@ void run(const char *title, const char *filename) {
 	print_graph(&symbols, locs, eqns, eqns_length);
 
 	int cross = add_symbol(&symbols, "X");
-	printf("Part 2: %s: (%d) %d,%d\n", title, locs[cross].resolved, locs[cross].x, locs[cross].y);
-
-	//int shovel = add_symbol(&symbols, "SHOVEL");
-	//printf("Part 1: %s: (%d) %d,%d\n", title, locs[shovel].resolved, locs[shovel].x, locs[shovel].y);
-
-
-	//for (int i = 0; i < MAX_SYMBOLS; ++i) {
-	//	if (strlen(symbols.names[i])) {
-	//		printf("%s: %d - %d,%d\n", symbols.names[i], locs[i].resolved, locs[i].x, locs[i].y);
-	//	}
-	//}
-	/*
-	for (int i = 0; i < rules_length; ++i) {
-		bool res = locs[rules[i].name].resolved;
-		if (rules[i].op == FROM) {
-			res = res && locs[rules[i].a].resolved;
-		} else if (rules[i].op == BETWEEN) {
-			res = res && locs[rules[i].a].resolved && locs[rules[i].b].resolved;
-		}
-		if (!res)
-		{
-			switch (rules[i].op) {
-			default: assert(0); break;
-			case AT:
-				printf("%s%s is at %d,%d\n",
-					symbols.names[rules[i].name], locs[rules[i].name].resolved ? "" : "(?)",
-					rules[i].x, rules[i].y
-					);
-				break;
-			case FROM:
-				printf("%s%s is %d,%d from %s%s\n",
-					symbols.names[rules[i].name], locs[rules[i].name].resolved ? "" : "(?)",
-					rules[i].x, rules[i].y,
-					symbols.names[rules[i].a], locs[rules[i].a].resolved ? "" : "(?)"
-					);
-				break;
-			case BETWEEN:
-				printf("%s%s is between %s%s and %s%s\n",
-					symbols.names[rules[i].name], locs[rules[i].name].resolved ? "" : "(?)",
-					symbols.names[rules[i].a], locs[rules[i].a].resolved ? "" : "(?)",
-					symbols.names[rules[i].b], locs[rules[i].b].resolved ? "" : "(?)"
-				);
-				break;
-			}
-		}
-	}
-
-
-	//for (int i = 0; i < MAX_SYMBOLS; ++i) {
-	//	if (!locs[i].pos.op) {
-	//		continue;
-	//	}
-
-	//	int x = locs[i].pos.x;
-	//	int y = locs[i].pos.y;
-
-	//	int cross = 0;
-	//	for (int j = 0; j < MAX_SYMBOLS; ++j) {
-	//		if (!locs[j].pos.op) {
-	//			continue;
-	//		}
-	//		int dx = locs[j].pos.x - x;
-	//		int dy = locs[j].pos.y - y;
-
-	//		if (abs(dx) == abs(dy) && dx != 0) {
-	//			++cross;
-	//		}
-
-	//		//if (abs(dx) == 1 && abs(dy) == 1) {
-	//		//	cross |= 1 << ((dx > 0 ? 1 : 0) + (dy > 0 ? 2 : 0));
-	//		//}
-	//	}
-
-	//	if (cross > 5) {
-	//		printf("Part 2: %s: %d: %s: %d,%d\n", title, cross, symbols.names[locs[i].name], x, y);
-	//	}
-	//}
-	*/
-	int img_w = 2048;
-	int img_h = 2048;
-
-	//int img_x = 4096;
-	//int img_y = 4096;
-	//int img_scale = 32;
-
-	//int img_x = 0;
-	//int img_y = 0;
-	//int img_scale = 1;
-
-	int img_x = 11000;
-	int img_y = 13000;
-	int img_scale = 8;
-
-	uint8_t *img_data = calloc(img_w * img_h, 1);
-
-	//int count = 0;
-	for (int i = 0; i < MAX_SYMBOLS; ++i) {
-		if (locs[i].resolved) {
-			//printf("%d,%d\n", locs[i].x, locs[i].y);
-			//++count;
-
-			int x = (locs[i].x - img_x) / img_scale + img_w / 2;
-			int y = (locs[i].y - img_y) / img_scale + img_h / 2;
-			if (x >= 0 && x < img_w && y >= 0 && y < img_w) {
-				img_data[x + y * img_w] = 0xff;
-			}
-		}
-	}
-
-	//printf("Resolved: %d\n", count);
-
-	FILE *img = fopen("map.pgm", "w");
-	fprintf(img, "P5\n%d %d\n255\n", img_w, img_h);
-	fwrite(img_data, 1, img_w * img_h, img);
-	fclose(img);
+	printf("Part 2: %s: (%d) %g,%g\n", title, locs[cross].resolved, locs[cross].x, locs[cross].y);
 }
 
 int main() {
