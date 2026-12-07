@@ -6,17 +6,20 @@
 #include <stdbool.h>
 #include <string.h>
 #include <malloc.h>
+#include <math.h>
 
 #define NAME_LEN 8
 #define MAX_SYMBOLS 1024
 #define MAX_RULES 1024
+#define MAX_EQNS (MAX_SYMBOLS * 64)
 
-typedef struct Rule {
-	int name;
-	enum { UNDEF=0, AT, FROM, BETWEEN } op;
-	int x, y;
-	int a, b; // if BETWEEN, then a<=b
-} Rule;
+// p_result = (x,y) + p_0 * term[0] + ...
+typedef struct Eqn {
+	int result;
+	int pad;
+	double x, y;
+	double term[MAX_SYMBOLS];
+} Eqn;
 
 typedef struct Loc {
 	bool resolved;
@@ -39,296 +42,203 @@ int add_symbol(Symbols *symbols, const char *name) {
 	return symbols->length++;
 }
 
-void verify(Symbols *syms, Loc *locs, Rule *rule) {
-	Loc *loc = &locs[rule->name];
-
-	if (!loc->resolved) {
-		return;
-	}
-
-	//printf("Resolve %s...\n", syms->names[name]);
-
-	switch (rule->op) {
-	case AT: {
-		assert(loc->x == rule->x);
-		assert(loc->y == rule->y);
-		break;
-	}
-	case FROM: {
-		if (locs[rule->a].resolved) {
-			assert(loc->x == rule->x + locs[rule->a].x);
-			assert(loc->y == rule->y + locs[rule->a].y);
+int eqn_size(Eqn *eqn) {
+	int size = 0;
+	for (int j = 0; j < MAX_SYMBOLS; ++j) {
+		//if (j != eqn->result && eqn->term[j] != 0) {
+		if (eqn->term[j] != 0) {
+			++size;
 		}
-		break;
 	}
-	case BETWEEN: {
-		assert(rule->a <= rule->b);
-		if (locs[rule->a].resolved && locs[rule->b].resolved) {
-			assert(loc->x == (locs[rule->a].x + locs[rule->b].x) / 2);
-			assert(loc->y == (locs[rule->a].y + locs[rule->b].y) / 2);
-		}
-		break;
-	}
-	}
-
-	//printf("%s = %d,%d\n", syms->names[name], loc->pos.x, loc->pos.y);
+	return size;
 }
 
-void rename_rule(Rule *rules, Loc *locs, int a, int b) {
-	int from = a > b ? a : b;
-	int to = a > b ? b : a;
-
-	assert(a && b);
-
-	if (locs[a].resolved && locs[b].resolved) {
-		assert(locs[a].x == locs[b].x);
-		assert(locs[a].y == locs[b].y);
-	} else if (locs[a].resolved) {
-		locs[b] = locs[a];
-	} else if (locs[b].resolved) {
-		locs[a] = locs[b];
-	}
-
-	for (int i = 0; i < MAX_RULES; ++i) {
-		if (rules[i].name == from) {
-			rules[i].name = to;
+int eqn_cmp(Eqn *a, Eqn *b) {
+	int na = 0;
+	int nb = 0;
+	int lex = 0;
+	for (int j = 0; j < MAX_SYMBOLS; ++j) {
+		if (a->term[j] != 0) {
+			++na;
 		}
-		if (rules[i].a == from) {
-			rules[i].a = to;
+		if (b->term[j] != 0) {
+			++nb;
 		}
-		if (rules[i].b == from) {
-			rules[i].b = to;
-		}
-
-		if (rules[i].op == BETWEEN && rules[i].a > rules[i].b) {
-			int t = rules[i].a;
-			rules[i].a = rules[i].b;
-			rules[i].b = t;
+		if (lex == 0 && a->term[j] && !b->term[j]) {
+			lex = -1;
+		} else if (lex == 0 && !a->term[j] && b->term[j]) {
+			lex = 1;
 		}
 	}
+	if (na < nb) return -1;
+	if (na > nb) return 1;
+	if (lex) return lex;
+	if (a->result < b->result) return -1;
+	if (a->result > b->result) return 1;
+	return 0;
 }
 
-void resolve(Symbols *syms, Loc *locs, Rule *rule) {
-	Loc *loc = &locs[rule->name];
 
-	//printf("Resolve %s...\n", syms->names[name]);
-
-	switch (rule->op) {
-	case AT: {
-		loc->resolved = true;
-		loc->x = rule->x;
-		loc->y = rule->y;
-		break;
-	}
-	case FROM: {
-		if (strcmp(syms->names[rule->name], "FQK") == 0) {
-			printf("...\n");
+bool eqn_trivial(Eqn *eqn) {
+	bool trivial = true;
+	for (int j = 0; j < MAX_SYMBOLS; ++j) {
+		if (j != eqn->result && eqn->term[j] != 0) {
+			trivial = false;
+		} else if (j == eqn->result && eqn->term[j] != 1) {
+			trivial = false;
 		}
-		if (!loc->resolved && locs[rule->a].resolved) {
-			loc->resolved = true;
-			loc->x = rule->x + locs[rule->a].x;
-			loc->y = rule->y + locs[rule->a].y;
-		} else if (loc->resolved && !locs[rule->a].resolved) {
-			locs[rule->a].resolved = true;
-			locs[rule->a].x = loc->x - rule->x;
-			locs[rule->a].y = loc->y - rule->y;
-		}
-		break;
 	}
-	case BETWEEN: {
-		if (!loc->resolved && locs[rule->a].resolved && locs[rule->b].resolved) {
-			loc->resolved = true;
-			loc->x = (locs[rule->a].x + locs[rule->b].x) / 2;
-			loc->y = (locs[rule->a].y + locs[rule->b].y) / 2;
-		} else if (loc->resolved && !locs[rule->a].resolved && locs[rule->b].resolved) {
-			locs[rule->a].resolved = true;
-			locs[rule->a].x = loc->x * 2 - locs[rule->b].x;
-			locs[rule->a].y = loc->y * 2 - locs[rule->b].y;
-		} else if (loc->resolved && locs[rule->a].resolved && !locs[rule->b].resolved) {
-			locs[rule->b].resolved = true;
-			locs[rule->b].x = loc->x * 2 - locs[rule->a].x;
-			locs[rule->b].y = loc->y * 2 - locs[rule->a].y;
-		}
-		break;
-	}
-	}
-
-	//printf("%s = %d,%d\n", syms->names[name], loc->pos.x, loc->pos.y);
+	return trivial;
 }
 
-void resolve3(Symbols *syms, Loc *locs, Rule *rules, Rule *rule0, Rule *rule1) {
-
-	// If N0 between A,B, and N1 between A,B, then N0=N1
-	// 
-	// If N between A,B, and also between A,C (or C,A), then B=C
-
-	if (rule0->op == BETWEEN && rule1->op == BETWEEN &&
-		rule0->a == rule1->a && rule0->b == rule1->b) {
-		rename_rule(rules, locs, rule0->a, rule0->b);
-	}
-
-	// If N between A,A, then N=A
-	if (rule0->op == BETWEEN &&
-		rule0->a == rule0->b && rule0->name != rule0->a) {
-		rename_rule(rules, locs, rule0->name, rule0->a);
-	}
-
-	if (rule0->op == BETWEEN && rule1->op == BETWEEN && rule0->name == rule1->name) {
-		if (rule0->a == rule1->a) {
-			rename_rule(rules, locs, rule0->b, rule1->b);
-		} else if (rule0->b == rule1->b) {
-			rename_rule(rules, locs, rule0->a, rule1->a);
-		} else if (rule0->a == rule1->b) {
-			rename_rule(rules, locs, rule0->b, rule1->a);
-		} else if (rule0->b == rule1->a) {
-			rename_rule(rules, locs, rule0->a, rule1->b);
+void print_eqn(Symbols *symbols, Loc *locs, Eqn *eqn) {
+	printf("%s%s = (%g,%g)", symbols->names[eqn->result], locs[eqn->result].resolved ? "!" : "?",
+		eqn->x, eqn->y);
+	for (int j = 0; j < MAX_SYMBOLS; ++j) {
+		if (eqn->term[j]) {
+			printf(" + %g %s%s", eqn->term[j], symbols->names[j], locs[j].resolved ? "!" : "?");
 		}
 	}
-
-	if (rule0->op == FROM && rule1->op == FROM &&
-		rule0->x == rule1->x && rule0->y == rule1->y &&
-		rule0->a == rule1->a) {
-		rename_rule(rules, locs, rule0->name, rule1->name);
-	}
-
-	if (rule0->op == FROM && rule1->op == FROM &&
-		rule0->x == rule1->x && rule0->y == rule1->y &&
-		rule0->a != rule1->a) {
-		rename_rule(rules, locs, rule0->a, rule1->a);
-	}
-
-	//printf("%s = %d,%d\n", syms->names[name], loc->pos.x, loc->pos.y);
+	printf("\n");
 }
 
-void resolve2(Symbols *syms, Loc *locs, Rule *rule0, Rule *rule1) {
+void print_graph(Symbols *symbols, Loc *locs, Eqn *eqns, int eqns_length) {
+	FILE *f = fopen("graph.dot", "w");
+	fprintf(f, "strict digraph G {\n");
+	fprintf(f, "X [style=filled fillcolor=\"#ff0000\"];\n");
 
-	// If N0 between A,B, and N1 between A,B, then N0=N1
-	// 
-	// If N between A,B, and also between A,C (or C,A), then B=C
+	//for (int i = 0; i < MAX_SYMBOLS; ++i) {
+	//	if (locs[i].resolved) {
+	//		fprintf(f, "%s [style=filled fillcolor=\"#cccccc\"];\n", symbols->names[i]);
+	//	}
+	//}
 
-	if (rule0->op == BETWEEN && rule1->op == BETWEEN &&
-		rule0->a == rule1->a && rule0->b == rule1->b) {
-		if (!locs[rule0->name].resolved && locs[rule1->name].resolved) {
-			locs[rule0->name] = locs[rule1->name];
-		} else if (locs[rule0->name].resolved && !locs[rule1->name].resolved) {
-			locs[rule1->name] = locs[rule0->name];
-		}
-	}
-
-	if (rule0->op == BETWEEN && rule1->op == BETWEEN && rule0->name == rule1->name) {
-		if (rule0->a == rule1->a) {
-			if (!locs[rule0->b].resolved && locs[rule1->b].resolved) {
-				locs[rule0->b] = locs[rule1->b];
-			} else if (locs[rule0->b].resolved && !locs[rule1->b].resolved) {
-				locs[rule1->b] = locs[rule0->b];
+	for (int i = 0; i < eqns_length; ++i) {
+		for (int j = 0; j < MAX_SYMBOLS; ++j) {
+			if (eqns[i].term[j]) {
+				//fprintf(f, "%s -> %s;\n", symbols->names[eqns[i].result], symbols->names[j]);
+				fprintf(f, "%s -> %s;\n", symbols->names[j], symbols->names[eqns[i].result]);
 			}
-		} else if (rule0->b == rule1->b) {
-			if (!locs[rule0->a].resolved && locs[rule1->a].resolved) {
-				locs[rule0->a] = locs[rule1->a];
-			} else if (locs[rule0->a].resolved && !locs[rule1->a].resolved) {
-				locs[rule1->a] = locs[rule0->a];
+		}
+	}
+
+	fprintf(f, "}\n");
+
+	fclose(f);
+}
+
+void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
+	// Dedup
+	for (int i = 0; i < *eqns_length; ++i) {
+		if (eqn_trivial(&eqns[i])) {
+			//assert(0);
+			if (i < *eqns_length - 1) {
+				memcpy(&eqns[i], &eqns[*eqns_length - 1], sizeof(Eqn));
 			}
-		} else if (rule0->a == rule1->b) {
-			if (!locs[rule0->b].resolved && locs[rule1->a].resolved) {
-				locs[rule0->b] = locs[rule1->a];
-			} else if (locs[rule0->a].resolved && !locs[rule1->a].resolved) {
-				locs[rule1->a] = locs[rule0->b];
+			*eqns_length -= 1;
+			--i;
+		}
+
+		for (int j = i + 1; j < *eqns_length; ++j) {
+			if (memcmp(&eqns[i], &eqns[j], sizeof(Eqn)) == 0) {
+				if (j < *eqns_length - 1) {
+					memcpy(&eqns[j], &eqns[*eqns_length - 1], sizeof(Eqn));
+				}
+				*eqns_length -= 1;
+				--j;
 			}
-		} else if (rule0->b == rule1->a) {
-			if (!locs[rule0->a].resolved && locs[rule1->b].resolved) {
-				locs[rule0->a] = locs[rule1->b];
-			} else if (locs[rule0->a].resolved && !locs[rule1->b].resolved) {
-				locs[rule1->b] = locs[rule0->a];
+		}
+	}
+
+	for (int i = 0; i < *eqns_length; ++i) {
+		for (int j = 0; j < MAX_SYMBOLS; ++j) {
+			if (eqns[i].term[j] != 0 && locs[j].resolved) {
+				eqns[i].x += eqns[i].term[j] * locs[j].x;
+				eqns[i].y += eqns[i].term[j] * locs[j].y;
+				eqns[i].term[j] = 0;
+			}
+
+			//if (fabs(eqns[i].term[j]) < 1e-5) {
+			//	eqns[i].term[j] = 0;
+			//}
+		}
+
+		if (eqns[i].term[eqns[i].result] != 0 && eqns[i].term[eqns[i].result] != 1) {
+			//    r = xy + nr + terms
+			// => (1-n)r = xy + terms
+			// => r = xy/(1-n) + terms/(1-n)
+			double factor = 1.0 / (1.0 - eqns[i].term[eqns[i].result]);
+			eqns[i].term[eqns[i].result] = 0;
+			eqns[i].x *= factor;
+			eqns[i].y *= factor;
+			for (int j = 0; j < MAX_SYMBOLS; ++j) {
+				eqns[i].term[j] *= factor;
 			}
 		}
 
+		// Try substituting simpler expressions
+		int size = eqn_size(&eqns[i]);
+		for (int j = 0; j < *eqns_length; ++j) {
+			int r = eqns[j].result;
+			//if (eqns[i].term[r] && eqns[j].term[eqns[i].result] == 0 && eqn_size(&eqns[j]) <= size) {
+			if (eqns[i].term[r] && eqns[j].term[eqns[i].result] != 1 && eqn_size(&eqns[j]) <= size) {
+
+				Eqn new = eqns[i];
+				double factor = eqns[i].term[r];
+				new.term[r] = 0;
+				new.x += factor * eqns[j].x;
+				new.y += factor * eqns[j].y;
+
+				for (int k = 0; k < MAX_SYMBOLS; ++k) {
+					new.term[k] += factor * eqns[j].term[k];
+				}
+
+				bool dup = false;
+				for (int k = 0; k < *eqns_length; ++k) {
+					if (memcmp(&new, &eqns[k], sizeof(Eqn)) == 0) {
+						dup = true;
+						break;
+					}
+				}
+
+				//eqns[i] = new;
+				//if (!dup && !locs[new.result].resolved && eqn_size(&new) < size && !eqn_trivial(&new)) {
+				if (!dup && !locs[new.result].resolved && !eqn_trivial(&new) && eqn_cmp(&new, &eqns[i]) < 0) {
+					if (1) {
+						printf("SUBST: ");
+						print_eqn(symbols, locs, &eqns[i]);
+						printf(" + ");
+						print_eqn(symbols, locs, &eqns[j]);
+						printf(" -> ");
+						print_eqn(symbols, locs, &new);
+					}
+
+					assert(*eqns_length < MAX_EQNS);
+					eqns[(*eqns_length)++] = new;
+					//printf("add %d\n", new.result);
+					//print_eqn(symbols, locs, &new);
+					break;
+				}
+			}
+		}
+
+		if (!locs[eqns[i].result].resolved) {
+			if (eqn_size(&eqns[i]) == 0 && !eqn_trivial(&eqns[i])) {
+				Loc *loc = &locs[eqns[i].result];
+				loc->resolved = true;
+				loc->x = (int)round(eqns[i].x);
+				loc->y = (int)round(eqns[i].y);
+			}
+		}
+
+		if (locs[eqns[i].result].resolved) {
+			//printf("resolve %d\n", eqns[i].result);
+			memcpy(&eqns[i], &eqns[*eqns_length - 1], sizeof(Eqn));
+			--*eqns_length;
+			--i;
+		}
 	}
-
-	//printf("%s = %d,%d\n", syms->names[name], loc->pos.x, loc->pos.y);
 }
-
-//void resolve(Symbols *syms, Loc *locs, int name) {
-//	Loc *loc = &locs[name];
-//
-//	//printf("Resolve %s...\n", syms->names[name]);
-//
-//	if (loc->resolved) {
-//		return;
-//	}
-//
-//	switch (loc->pos.op) {
-//	case AT: {
-//		loc->resolved = true;
-//		loc->x = loc->pos.x;
-//		loc->y = loc->pos.y;
-//		break;
-//	}
-//	case FROM: {
-//		resolve(syms, locs, loc->pos.a);
-//		loc->resolved = true;
-//		loc->x = loc->pos.x + locs[loc->pos.a].x;
-//		loc->y = loc->pos.y + locs[loc->pos.a].y;
-//		break;
-//	}
-//	case BETWEEN: {
-//		resolve(syms, locs, loc->pos.a);
-//		resolve(syms, locs, loc->pos.b);
-//		loc->resolved = true;
-//		loc->x = (locs[loc->pos.a].x + locs[loc->pos.b].x) / 2;
-//		loc->y = (locs[loc->pos.a].y + locs[loc->pos.b].y) / 2;
-//		break;
-//	}
-//	}
-//
-//	//printf("%s = %d,%d\n", syms->names[name], loc->pos.x, loc->pos.y);
-//}
-
-//void back_resolve(Symbols *syms, Loc *locs, int name) {
-//	Loc *loc = &locs[name];
-//
-//	//printf("Resolve %s...\n", syms->names[name]);
-//
-//	if (!loc->resolved) {
-//		return;
-//	}
-//
-//	switch (loc->pos.op) {
-//	case AT: {
-//		break;
-//	}
-//	case FROM: {
-//		Loc *a = &locs[loc->pos.a];
-//		if (!a->resolved) {
-//			//printf("Back resolve %s -> %s\n", syms->names[loc->name], syms->names[loc->pos.a]);
-//			a->resolved = true;
-//			a->x = loc->x - loc->pos.x;
-//			a->y = loc->y - loc->pos.y;
-//		}
-//		break;
-//	}
-//	case BETWEEN: {
-//		Loc *a = &locs[loc->pos.a];
-//		Loc *b = &locs[loc->pos.b];
-//		if (!a->resolved && b->resolved) {
-//			printf("Back resolve %s -> %s\n", syms->names[loc->name], syms->names[loc->pos.a]);
-//			a->resolved = true;
-//			// this = (a + b) / 2
-//			// a = 2*this - b
-//			a->x = 2 * loc->x - b->x;
-//			a->y = 2 * loc->y - b->y;
-//		} else if (!b->resolved && a->resolved) {
-//			printf("Back resolve %s -> %s\n", syms->names[loc->name], syms->names[loc->pos.b]);
-//			b->resolved = true;
-//			b->x = 2 * loc->x - a->x;
-//			b->y = 2 * loc->y - a->y;
-//		}
-//		break;
-//	}
-//	}
-//
-//	//printf("%s = %d,%d\n", syms->names[name], loc->pos.x, loc->pos.y);
-//}
-
 
 void run(const char *title, const char *filename) {
 	Symbols symbols = {0};
@@ -339,8 +249,9 @@ void run(const char *title, const char *filename) {
 	assert(f);
 
 	Loc locs[MAX_SYMBOLS] = {0};
-	Rule rules[MAX_RULES] = {0};
-	int rules_length = 0;
+	Eqn *eqns = calloc(MAX_EQNS, sizeof(Eqn));
+	assert(eqns);
+	int eqns_length = 0;
 
 	while (true) {
 		char name[NAME_LEN];
@@ -350,69 +261,111 @@ void run(const char *title, const char *filename) {
 			break;
 		}
 
-		Rule rule = {0};
-		rule.name = add_symbol(&symbols, name);
-
-		if (fscanf(f, "at %d,%d", &rule.x, &rule.y) == 2) {
-			rule.op = AT;
-			//printf("%s=%d @ %d,%d\n", name, loc.name, rule.x, rule.y);
+		int x, y;
+		if (fscanf(f, "at %d,%d", &x, &y) == 2) {
+			Eqn eqn = {0};
+			eqn.result = add_symbol(&symbols, name);
+			eqn.x = x;
+			eqn.y = y;
+			eqns[eqns_length++] = eqn;
 		} else if (fscanf(f, "between %s and %s", a, b) == 2) {
-			rule.op = BETWEEN;
-			rule.a = add_symbol(&symbols, a);
-			rule.b = add_symbol(&symbols, b);
-			if (rule.a > rule.b) {
-				int t = rule.a;
-				rule.a = rule.b;
-				rule.b = t;
-			}
-			//printf("%s=%d @ %s=%d .. %s=%d\n", name, loc.name, a, rule.a, b, rule.b);
-		} else if (fscanf(f, "%d,%d from %s", &rule.x, &rule.y, a) == 3) {
-			rule.op = FROM;
-			rule.a = add_symbol(&symbols, a);
-			//printf("%s=%d @ %s %d,%d\n", name, loc.name, a, rule.x, rule.y);
+			// name = (a+b)/2
+			// a = 2*name - b
+			// b = 2*name - a
+			Eqn eqn = {0};
+			eqn.result = add_symbol(&symbols, name);
+			eqn.term[add_symbol(&symbols, a)] = 0.5;
+			eqn.term[add_symbol(&symbols, b)] = 0.5;
+			eqns[eqns_length++] = eqn;
+
+			memset(&eqn, 0, sizeof(eqn));
+			eqn.result = add_symbol(&symbols, a);
+			eqn.term[add_symbol(&symbols, name)] = 2;
+			eqn.term[add_symbol(&symbols, b)] = -1;
+			eqns[eqns_length++] = eqn;
+
+			memset(&eqn, 0, sizeof(eqn));
+			eqn.result = add_symbol(&symbols, b);
+			eqn.term[add_symbol(&symbols, name)] = 2;
+			eqn.term[add_symbol(&symbols, a)] = -1;
+			eqns[eqns_length++] = eqn;
+		} else if (fscanf(f, "%d,%d from %s", &x, &y, a) == 3) {
+			// name = xy + a
+			// a = name - xy
+			Eqn eqn = {0};
+			eqn.result = add_symbol(&symbols, name);
+			eqn.x = x;
+			eqn.y = y;
+			eqn.term[add_symbol(&symbols, a)] = 1.0;
+			eqns[eqns_length++] = eqn;
+
+			memset(&eqn, 0, sizeof(eqn));
+			eqn.result = add_symbol(&symbols, a);
+			eqn.x = -x;
+			eqn.y = -y;
+			eqn.term[add_symbol(&symbols, name)] = 1.0;
+			eqns[eqns_length++] = eqn;
 		} else {
 			assert(0);
 		}
 
-		assert(rules_length < MAX_RULES);
-		rules[rules_length++] = rule;
+		assert(eqns_length < MAX_EQNS - 4);
 	}
 
 	fclose(f);
 
-	for (int k = 0; k < 16; ++k) {
-		for (int i = 0; i < rules_length; ++i) {
-			resolve(&symbols, locs, &rules[i]);
-		}
-
-		for (int i = 0; i < rules_length; ++i) {
-			verify(&symbols, locs, &rules[i]);
-		}
-
-		for (int i = 0; i < rules_length; ++i) {
-			for (int j = 0; j < rules_length; ++j) {
-				if (i != j) {
-					resolve2(&symbols, locs, &rules[i], &rules[j]);
-					resolve3(&symbols, locs, rules, &rules[i], &rules[j]);
-				}
-			}
-		}
-
-		for (int i = 0; i < rules_length; ++i) {
-			verify(&symbols, locs, &rules[i]);
-		}
-
+	for (int k = 0; k < 32; ++k) {
 		int count = 0;
 		for (int i = 0; i < MAX_SYMBOLS; ++i) {
 			if (locs[i].resolved) {
 				++count;
 			}
 		}
-		printf("Resolved: %d\n", count);
+		printf("Eqns: %d. Resolved: %d\n", eqns_length, count);
+
+		simplify(&symbols, eqns, &eqns_length, locs);
+
+		//for (int i = 0; i < rules_length; ++i) {
+		//	resolve(&symbols, locs, &rules[i]);
+		//}
+
+		//for (int i = 0; i < rules_length; ++i) {
+		//	verify(&symbols, locs, &rules[i]);
+		//}
+
+		//for (int i = 0; i < rules_length; ++i) {
+		//	for (int j = 0; j < rules_length; ++j) {
+		//		if (i != j) {
+		//			resolve2(&symbols, locs, &rules[i], &rules[j]);
+		//			resolve3(&symbols, locs, rules, &rules[i], &rules[j]);
+		//		}
+		//	}
+		//}
+
+		//for (int i = 0; i < rules_length; ++i) {
+		//	verify(&symbols, locs, &rules[i]);
+		//}
+
+		//int count = 0;
+		//for (int i = 0; i < MAX_SYMBOLS; ++i) {
+		//	if (locs[i].resolved) {
+		//		++count;
+		//	}
+		//}
+		//printf("Resolved: %d\n", count);
 	}
 
-	int shovel = add_symbol(&symbols, "SHOVEL");
-	printf("Part 1: %s: (%d) %d,%d\n", title, locs[shovel].resolved, locs[shovel].x, locs[shovel].y);
+	for (int i = 0; i < eqns_length; ++i) {
+		print_eqn(&symbols, locs, &eqns[i]);
+	}
+
+	print_graph(&symbols, locs, eqns, eqns_length);
+
+	int cross = add_symbol(&symbols, "X");
+	printf("Part 2: %s: (%d) %d,%d\n", title, locs[cross].resolved, locs[cross].x, locs[cross].y);
+
+	//int shovel = add_symbol(&symbols, "SHOVEL");
+	//printf("Part 1: %s: (%d) %d,%d\n", title, locs[shovel].resolved, locs[shovel].x, locs[shovel].y);
 
 
 	//for (int i = 0; i < MAX_SYMBOLS; ++i) {
@@ -420,7 +373,7 @@ void run(const char *title, const char *filename) {
 	//		printf("%s: %d - %d,%d\n", symbols.names[i], locs[i].resolved, locs[i].x, locs[i].y);
 	//	}
 	//}
-
+	/*
 	for (int i = 0; i < rules_length; ++i) {
 		bool res = locs[rules[i].name].resolved;
 		if (rules[i].op == FROM) {
@@ -486,7 +439,7 @@ void run(const char *title, const char *filename) {
 	//		printf("Part 2: %s: %d: %s: %d,%d\n", title, cross, symbols.names[locs[i].name], x, y);
 	//	}
 	//}
-
+	*/
 	int img_w = 2048;
 	int img_h = 2048;
 
