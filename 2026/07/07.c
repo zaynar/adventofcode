@@ -104,7 +104,6 @@ void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
 	// Dedup
 	for (int i = 0; i < *eqns_length; ++i) {
 		if (eqn_trivial(&eqns[i])) {
-			//assert(0);
 			if (i < *eqns_length - 1) {
 				memcpy(&eqns[i], &eqns[*eqns_length - 1], sizeof(Eqn));
 			}
@@ -130,10 +129,6 @@ void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
 				eqns[i].y += eqns[i].term[j] * locs[j].y;
 				eqns[i].term[j] = 0;
 			}
-
-			//if (fabs(eqns[i].term[j]) < 1e-5) {
-			//	eqns[i].term[j] = 0;
-			//}
 		}
 
 		if (eqns[i].term[eqns[i].result] != 0 && eqns[i].term[eqns[i].result] != 1) {
@@ -153,7 +148,6 @@ void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
 		int size = eqn_size(&eqns[i]);
 		for (int j = 0; j < *eqns_length; ++j) {
 			int r = eqns[j].result;
-			//if (eqns[i].term[r] && eqns[j].term[eqns[i].result] == 0 && eqn_size(&eqns[j]) <= size) {
 			if (eqns[i].term[r] && eqns[j].term[eqns[i].result] != 1 && eqn_size(&eqns[j]) <= size) {
 
 				Eqn new = eqns[i];
@@ -174,10 +168,8 @@ void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
 					}
 				}
 
-				//eqns[i] = new;
-				//if (!dup && !locs[new.result].resolved && eqn_size(&new) < size && !eqn_trivial(&new)) {
 				if (!dup && !locs[new.result].resolved && !eqn_trivial(&new) && eqn_cmp(&new, &eqns[i]) < 0) {
-					if (1) {
+					if (0) {
 						printf("SUBST: ");
 						print_eqn(symbols, locs, &eqns[i]);
 						printf(" + ");
@@ -188,8 +180,6 @@ void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
 
 					assert(*eqns_length < MAX_EQNS);
 					eqns[(*eqns_length)++] = new;
-					//printf("add %d\n", new.result);
-					//print_eqn(symbols, locs, &new);
 					break;
 				}
 			}
@@ -199,13 +189,12 @@ void simplify(Symbols *symbols, Eqn *eqns, int *eqns_length, Loc *locs) {
 			if (eqn_size(&eqns[i]) == 0 && !eqn_trivial(&eqns[i])) {
 				Loc *loc = &locs[eqns[i].result];
 				loc->resolved = true;
-				loc->x = (int)round(eqns[i].x);
-				loc->y = (int)round(eqns[i].y);
+				loc->x = eqns[i].x;
+				loc->y = eqns[i].y;
 			}
 		}
 
 		if (locs[eqns[i].result].resolved) {
-			//printf("resolve %d\n", eqns[i].result);
 			memcpy(&eqns[i], &eqns[*eqns_length - 1], sizeof(Eqn));
 			--*eqns_length;
 			--i;
@@ -287,7 +276,7 @@ void run(const char *title, const char *filename) {
 
 	fclose(f);
 
-	for (int k = 0; k < 32; ++k) {
+	for (int k = 0; k < 16; ++k) {
 		int count = 0;
 		for (int i = 0; i < MAX_SYMBOLS; ++i) {
 			if (locs[i].resolved) {
@@ -300,10 +289,11 @@ void run(const char *title, const char *filename) {
 	}
 
 	for (int i = 0; i < eqns_length; ++i) {
-		print_eqn(&symbols, locs, &eqns[i]);
+		//print_eqn(&symbols, locs, &eqns[i]);
 	}
 
-	print_graph(&symbols, locs, eqns, eqns_length);
+	int shovel = add_symbol(&symbols, "SHOVEL");
+	printf("Part 1: %s: (%d) %g,%g\n", title, locs[shovel].resolved, locs[shovel].x, locs[shovel].y);
 
 	int cross = add_symbol(&symbols, "X");
 	printf("Part 2: %s: (%d) %g,%g\n", title, locs[cross].resolved, locs[cross].x, locs[cross].y);
