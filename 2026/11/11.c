@@ -54,35 +54,12 @@ int cmp_range(void* pcounts, const void* pa, const void* pb) {
 	return 0;
 }
 
-int64_t clamp_add(int64_t a, int64_t b) {
-	return a + b;
-}
-int64_t clamp_sub(int64_t a, int64_t b) {
-	return a - b;
-}
-
-void apply(Instr *ins, Range *range) {
-	if (ins->sign > 0) {
-		range->min = clamp_add(range->min, ins->n);
-		range->max = clamp_add(range->max, ins->n);
-	} else {
-		range->min = clamp_sub(ins->n, range->min);
-		range->max = clamp_sub(ins->n, range->max);
-	}
-
-	if (range->min > range->max) {
-		int64_t t = range->min;
-		range->min = range->max;
-		range->max = t;
-	}
-}
-
+// For comparing against ranges: find every (small) input, from the given instruction, leading to 2026
 void p1(Instr *instr, size_t num_instr, size_t start) {
 	for (int64_t j = -100000; j < 100000; ++j) {
 		int64_t acc = j;
 		for (size_t i = start; i < num_instr; ++i) {
 			Instr ins = instr[i];
-			//printf("%c %jd, %c %jd\n", ins.sign ? '+' : '-', ins.n, ins.cmp == 1 ? '>' : ins.cmp == -1 ? '<' : '~', ins.limit);
 			if (ins.cmp == 0 || (ins.cmp < 0 && acc < ins.limit) || (ins.cmp > 0 && acc > ins.limit)) {
 				acc = ins.n + acc * ins.sign;
 			}
@@ -145,16 +122,17 @@ void run(const char *title, const char *input) {
 	//for (size_t i = 0; i < num_instr; ++i) {
 	for (size_t i = 0; ; ++i) {
 		printf("Instr %zd, %zd ranges\n", i, ranges1.length);
-		//for (size_t j = 0; j < ranges1.length; ++j) {
-		//	Range r = ranges1_buf[j];
-		//	printf(" [%jd,%jd)", r.min, r.max);
-		//}
-		//printf("\n");
 
-		//p1(instr, num_instr, num_instr - i);
+		if (0) {
+			for (size_t j = 0; j < ranges1.length; ++j) {
+				Range r = ranges1_buf[j];
+				printf(" [%jd,%jd)", r.min, r.max);
+			}
+			printf("\n");
+			p1(instr, num_instr, num_instr - i);
+		}
 
 		if (i == num_instr) break;
-		//if (i == 2) break;
 
 		Instr ins = instr[num_instr - 1 - i];
 		printf("%c %jd, %c %jd\n", ins.sign > 0 ? '+' : '-', ins.n, ins.cmp == 1 ? '>' : ins.cmp == -1 ? '<' : '~', ins.limit);
@@ -164,7 +142,6 @@ void run(const char *title, const char *input) {
 		for (size_t j = 0; j < ranges1.length; ++j) {
 			Range acc = ranges1_buf[j];
 
-			// For any subrange of 'acc' that's outside limits, we might have stayed in that subrange
 			if (ins.cmp == 0) {
 				Range r1;
 				if (ins.sign > 0) {
@@ -250,6 +227,7 @@ void run(const char *title, const char *input) {
 		heap_dedup(&ranges2);
 		heap_reset(&ranges1);
 
+		// Merge overlapping ranges
 		for (size_t j = 0; j < ranges2.length; ) {
 			size_t k = j + 1;
 			while (k < ranges2.length && ranges2_buf[j].max >= ranges2_buf[k].min) {
@@ -259,9 +237,6 @@ void run(const char *title, const char *input) {
 			heap_push_back(&ranges1, &ranges2_buf[j]);
 			j = k;
 		}
-
-		//ranges1.length = ranges2.length;
-		//memcpy(ranges1_buf, ranges2_buf, sizeof(Range) * ranges2.length);
 	}
 
 	int64_t part2 = 0;
